@@ -5,7 +5,8 @@
   "shell-version": ["45", "46", "47", "48"],
   "settings-schema": "org.gnome.shell.extensions.spotify-statusbar",
   "gettext-domain": "spotify-statusbar",
-  "url": "",
+  "url": "https://github.com/Gavin-Tan1/spotify-status-bar",
+  "license": "GPL-2.0-or-later",
   "version": 1,
   "version-name": "1.0.0"
 }

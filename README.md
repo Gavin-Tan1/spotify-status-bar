@@ -102,3 +102,7 @@ rm -rf ~/.local/share/gnome-shell/extensions/spotify-statusbar@gavin.local
 - Controls do nothing, or report that Premium is required: Web API playback
   control needs Premium, and a Spotify device must be active (play something once).
 - Watch logs: `journalctl -f -o cat /usr/bin/gnome-shell`
+
+## License
+
+GPL-2.0-or-later. See [LICENSE](LICENSE).
