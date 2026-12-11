@@ -1,7 +1,9 @@
 // Thin Spotify Web API client. Handles token refresh and the player endpoints
-// the extension needs. Runs inside the shell process.
+// the extension needs. Tokens live in the login keyring (via tokenStore) and
+// are cached in memory here. Runs inside the shell process.
 
 import * as Util from './util.js';
+import * as TokenStore from './tokenStore.js';
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const API = 'https://api.spotify.com/v1';
@@ -9,31 +11,43 @@ const API = 'https://api.spotify.com/v1';
 export class SpotifyClient {
     constructor(settings) {
         this._settings = settings;
+        this._tokens = null;   // {access_token, refresh_token, expiry}
+        this._loaded = false;
     }
 
     get _clientId() {
         return this._settings.get_string('client-id').trim();
     }
 
-    get _refreshToken() {
-        return this._settings.get_string('refresh-token');
+    // (Re)load tokens from the keyring into memory.
+    async load() {
+        try {
+            this._tokens = await TokenStore.loadTokens();
+        } catch {
+            this._tokens = null;
+        }
+        this._loaded = true;
+        return this._tokens;
     }
 
     isConfigured() {
-        return !!this._clientId && !!this._refreshToken;
+        return !!this._clientId && !!(this._tokens && this._tokens.refresh_token);
     }
 
     async _ensureToken() {
+        if (!this._loaded)
+            await this.load();
+        if (!this._tokens || !this._tokens.refresh_token)
+            throw new Error('not-logged-in');
+
         const now = Math.floor(Date.now() / 1000);
-        const expiry = this._settings.get_int64('token-expiry');
-        const token = this._settings.get_string('access-token');
-        if (token && now < expiry)
-            return token;
+        if (this._tokens.access_token && now < (this._tokens.expiry || 0))
+            return this._tokens.access_token;
         return this._refresh();
     }
 
     async _refresh() {
-        const refreshToken = this._refreshToken;
+        const refreshToken = this._tokens && this._tokens.refresh_token;
         if (!refreshToken)
             throw new Error('not-logged-in');
 
@@ -47,20 +61,32 @@ export class SpotifyClient {
         if (status !== 200 || !json || !json.access_token) {
             // 400/401 here means the refresh token is dead; force re-login.
             if (status === 400 || status === 401) {
-                this._settings.set_string('refresh-token', '');
-                this._settings.set_string('access-token', '');
-                this._settings.set_int64('token-expiry', 0);
+                await this._clear();
                 throw new Error('not-logged-in');
             }
             throw new Error(`token refresh failed (HTTP ${status})`);
         }
 
-        this._settings.set_string('access-token', json.access_token);
-        if (json.refresh_token)
-            this._settings.set_string('refresh-token', json.refresh_token);
-        this._settings.set_int64('token-expiry',
-            Math.floor(Date.now() / 1000) + (json.expires_in || 3600) - 30);
-        return json.access_token;
+        this._tokens = {
+            access_token: json.access_token,
+            refresh_token: json.refresh_token || refreshToken,
+            expiry: Math.floor(Date.now() / 1000) + (json.expires_in || 3600) - 30,
+        };
+        try {
+            await TokenStore.storeTokens(this._tokens);
+        } catch {
+            // In-memory token still works for this session even if the write fails.
+        }
+        return this._tokens.access_token;
+    }
+
+    async _clear() {
+        this._tokens = null;
+        try {
+            await TokenStore.clearTokens();
+        } catch {
+            // nothing more we can do
+        }
     }
 
     async _call(method, path, {query = null, retry = true} = {}) {

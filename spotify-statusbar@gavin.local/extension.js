@@ -62,8 +62,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._buildMenu();
 
         // Re-render when login state changes; restart polling if interval changed.
-        this._cTok = this._settings.connect('changed::refresh-token',
-            () => this._refreshNow());
+        this._cTok = this._settings.connect('changed::tokens-stamp',
+            () => this._client.load().then(() => this._refreshNow()).catch(() => {}));
         this._cPoll = this._settings.connect('changed::poll-closed',
             () => this._startClosedPolling());
 
@@ -75,7 +75,7 @@ class SpotifyIndicator extends PanelMenu.Button {
         });
 
         this._startClosedPolling();
-        this._refreshNow();
+        this._client.load().then(() => this._refreshNow()).catch(() => this._refreshNow());
     }
 
     _buildMenu() {
@@ -230,6 +230,8 @@ class SpotifyIndicator extends PanelMenu.Button {
             return;
         this._polling = true;
         try {
+            if (!this._client._loaded)
+                await this._client.load();
             if (!this._client.isConfigured()) {
                 this._renderLoggedOut();
                 return;

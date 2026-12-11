@@ -8,6 +8,7 @@ import Gio from 'gi://Gio';
 import {ExtensionPreferences} from 'resource:///org/gnome/shell/extensions/prefs.js';
 
 import * as OAuth from './oauth.js';
+import * as TokenStore from './tokenStore.js';
 
 export default class SpotifyPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -55,8 +56,14 @@ export default class SpotifyPreferences extends ExtensionPreferences {
 
         const statusRow = new Adw.ActionRow({title: 'Connection'});
         const refreshStatus = () => {
-            statusRow.subtitle = settings.get_string('refresh-token')
-                ? 'Connected ✔' : 'Not connected';
+            TokenStore.loadTokens()
+                .then(t => {
+                    statusRow.subtitle = (t && t.refresh_token)
+                        ? 'Connected ✔' : 'Not connected';
+                })
+                .catch(() => {
+                    statusRow.subtitle = 'Not connected';
+                });
         };
         refreshStatus();
 
@@ -71,33 +78,81 @@ export default class SpotifyPreferences extends ExtensionPreferences {
             css_classes: ['destructive-action'],
         });
 
+        // Fallback login link, revealed after clicking Log in — for when the
+        // browser doesn't open automatically.
+        const urlRow = new Adw.ActionRow({
+            title: 'Login link',
+            subtitle: 'Appears after you click “Log in”.',
+            visible: false,
+        });
+        let lastAuthUrl = '';
+        const copyUrlBtn = new Gtk.Button({
+            icon_name: 'edit-copy-symbolic',
+            valign: Gtk.Align.CENTER,
+            tooltip_text: 'Copy login link',
+        });
+        copyUrlBtn.connect('clicked', () => {
+            const display = Gdk.Display.get_default();
+            if (display && lastAuthUrl)
+                display.get_clipboard().set(lastAuthUrl);
+        });
+        const openUrlBtn = new Gtk.Button({
+            icon_name: 'web-browser-symbolic',
+            valign: Gtk.Align.CENTER,
+            tooltip_text: 'Open login link',
+        });
+        openUrlBtn.connect('clicked', () => {
+            if (lastAuthUrl)
+                Gtk.show_uri(window, lastAuthUrl, Gdk.CURRENT_TIME);
+        });
+        urlRow.add_suffix(copyUrlBtn);
+        urlRow.add_suffix(openUrlBtn);
+
+        // The login button is useless without a Client ID — keep it disabled
+        // until one is entered, and say why.
+        const updateLoginSensitivity = () => {
+            const hasId = clientRow.text.trim().length > 0;
+            loginBtn.sensitive = hasId;
+            loginBtn.tooltip_text = hasId ? '' : 'Enter your Client ID first';
+        };
+        clientRow.connect('changed', updateLoginSensitivity);
+        updateLoginSensitivity();
+
         loginBtn.connect('clicked', () => {
             loginBtn.sensitive = false;
-            loginBtn.label = 'Waiting for browser…';
+            loginBtn.label = 'Waiting for authorization…';
             const server = OAuth.beginLogin(settings, (ok, message) => {
-                loginBtn.sensitive = true;
                 loginBtn.label = 'Log in with Spotify';
+                updateLoginSensitivity();
                 refreshStatus();
-                window.add_toast(new Adw.Toast({title: message, timeout: ok ? 3 : 6}));
+                window.add_toast(new Adw.Toast({title: message, timeout: ok ? 3 : 8}));
+            }, authUrl => {
+                lastAuthUrl = authUrl;
+                urlRow.subtitle = 'Didn’t open automatically? Copy or open it here →';
+                urlRow.visible = true;
             });
             if (!server) {
-                loginBtn.sensitive = true;
                 loginBtn.label = 'Log in with Spotify';
+                updateLoginSensitivity();
             }
         });
 
         logoutBtn.connect('clicked', () => {
-            settings.set_string('refresh-token', '');
-            settings.set_string('access-token', '');
-            settings.set_int64('token-expiry', 0);
-            refreshStatus();
+            urlRow.visible = false;
+            TokenStore.clearTokens()
+                .catch(() => {})
+                .then(() => {
+                    settings.set_int64('tokens-stamp', Date.now());
+                    refreshStatus();
+                });
         });
 
         statusRow.add_suffix(loginBtn);
         statusRow.add_suffix(logoutBtn);
         account.add(statusRow);
+        account.add(urlRow);
 
-        settings.connect('changed::refresh-token', refreshStatus);
+        settings.connect('changed::tokens-stamp', refreshStatus);
 
         // --- Appearance ----------------------------------------------
         const appearance = new Adw.PreferencesGroup({title: 'Appearance'});

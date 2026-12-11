@@ -81,10 +81,14 @@ playing.
 - `spotifyApi.js` — Web API client with automatic access-token refresh.
 - `oauth.js` — PKCE login: opens a loopback server on `127.0.0.1:8888`, launches
   the browser, exchanges the code for tokens.
+- `tokenStore.js` — stores tokens in the login keyring via libsecret.
 - `prefs.js` — the settings window.
-- `util.js` — libsoup HTTP, PKCE crypto, album-art download.
+- `util.js` — libsoup HTTP, PKCE crypto (CSPRNG), album-art download.
+- `spotify-login.js` — standalone CLI login helper (no settings window needed).
 
-Tokens are stored in GSettings (dconf). The access token is refreshed
+Tokens (access + refresh) are stored **encrypted in the GNOME login keyring**
+(libsecret / Secret Service), not in dconf. Only the public Client ID and
+display preferences live in GSettings. The access token is refreshed
 automatically; the dropdown re-syncs with Spotify every few seconds and ticks
 the progress bar locally in between.
 

@@ -6,6 +6,7 @@ import Gio from 'gi://Gio';
 import Soup from 'gi://Soup?version=3.0';
 
 import * as Util from './util.js';
+import * as TokenStore from './tokenStore.js';
 
 export const REDIRECT_PORT = 8888;
 export const REDIRECT_URI = `http://127.0.0.1:${REDIRECT_PORT}/callback`;
@@ -46,9 +47,11 @@ function respond(msg, title, body) {
 }
 
 // Begin the login flow. Calls onResult(ok: bool, message: string) when done.
+// onAuthUrl(url), if given, is invoked with the authorization URL just before
+// the browser is launched, so the caller can show a copyable fallback link.
 // Returns the Soup.Server (or null if it could not start) so callers may keep
 // a reference; it is torn down automatically when the flow finishes.
-export function beginLogin(settings, onResult) {
+export function beginLogin(settings, onResult, onAuthUrl = null) {
     const clientId = settings.get_string('client-id').trim();
     if (!clientId) {
         onResult(false, 'Enter your Spotify Client ID first.');
@@ -132,10 +135,15 @@ export function beginLogin(settings, onResult) {
         scope: SCOPES,
     });
 
+    if (onAuthUrl)
+        onAuthUrl(authUrl);
+
     try {
         Gio.AppInfo.launch_default_for_uri(authUrl, null);
     } catch (e) {
-        finish(false, `Could not open a browser (${e.message}). Visit:\n${authUrl}`);
+        // Not fatal: the server is still listening. The caller shows a
+        // copyable link the user can paste into any browser manually.
+        logError(e, 'spotify-statusbar: could not auto-open browser');
     }
 
     return server;
@@ -154,9 +162,11 @@ async function exchangeCode(clientId, code, verifier, settings) {
     if (status !== 200 || !json || !json.access_token)
         throw new Error(`Token exchange failed (HTTP ${status}): ${text.slice(0, 160)}`);
 
-    settings.set_string('access-token', json.access_token);
-    if (json.refresh_token)
-        settings.set_string('refresh-token', json.refresh_token);
-    const expiry = Math.floor(Date.now() / 1000) + (json.expires_in || 3600) - 30;
-    settings.set_int64('token-expiry', expiry);
+    await TokenStore.storeTokens({
+        access_token: json.access_token,
+        refresh_token: json.refresh_token || '',
+        expiry: Math.floor(Date.now() / 1000) + (json.expires_in || 3600) - 30,
+    });
+    // Signal any running shell process to reload tokens from the keyring.
+    settings.set_int64('tokens-stamp', Date.now());
 }
