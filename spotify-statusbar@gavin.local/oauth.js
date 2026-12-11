@@ -19,13 +19,24 @@ const SCOPES = [
 const AUTH_URL = 'https://accounts.spotify.com/authorize';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 
+function escapeHtml(s) {
+    return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function resultPage(title, body) {
+    const t = escapeHtml(title);
+    const b = escapeHtml(body);
     return `<!doctype html><html><head><meta charset="utf-8">`
-        + `<title>${title}</title></head>`
+        + `<title>${t}</title></head>`
         + `<body style="font-family:sans-serif;background:#121212;color:#fff;`
         + `display:flex;align-items:center;justify-content:center;height:100vh;margin:0">`
-        + `<div style="text-align:center"><h2 style="color:#1db954">${title}</h2>`
-        + `<p>${body}</p></div></body></html>`;
+        + `<div style="text-align:center"><h2 style="color:#1db954">${t}</h2>`
+        + `<p>${b}</p></div></body></html>`;
 }
 
 function respond(msg, title, body) {

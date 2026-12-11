@@ -84,13 +84,30 @@ export function formEncode(obj) {
         .join('&');
 }
 
-// Random string from the PKCE "unreserved" character set.
+// Cryptographically secure random bytes from /dev/urandom.
+// GLib's PRNG (g_random_*) is not suitable for security tokens.
+function secureRandomBytes(n) {
+    const stream = Gio.File.new_for_path('/dev/urandom').read(null);
+    try {
+        const bytes = stream.read_bytes(n, null);
+        const data = bytes.get_data();
+        if (!data || data.length !== n)
+            throw new Error('short read from /dev/urandom');
+        return data;
+    } finally {
+        stream.close(null);
+    }
+}
+
+// Random string from the PKCE "unreserved" character set, drawn from a CSPRNG.
+// The set is exactly 64 chars, so (byte & 0x3f) maps uniformly with no bias.
 const PKCE_CHARS =
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
 export function randomString(len) {
+    const bytes = secureRandomBytes(len);
     let out = '';
     for (let i = 0; i < len; i++)
-        out += PKCE_CHARS[Math.floor(GLib.random_double() * PKCE_CHARS.length)];
+        out += PKCE_CHARS[bytes[i] & 0x3f];
     return out;
 }
 
