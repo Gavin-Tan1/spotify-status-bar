@@ -1,0 +1,90 @@
+/* Panel button */
+.spotify-panel-box {
+    spacing: 6px;
+}
+
+.spotify-panel-label {
+    font-weight: 500;
+}
+
+/* Dropdown header */
+.spotify-header {
+    spacing: 14px;
+    padding: 6px 4px;
+    min-width: 320px;
+}
+
+.spotify-art {
+    border-radius: 6px;
+}
+
+.spotify-info {
+    spacing: 2px;
+}
+
+.spotify-title {
+    font-weight: bold;
+    font-size: 1.05em;
+}
+
+.spotify-artist {
+    color: #b3b3b3;
+    font-size: 0.9em;
+}
+
+/* Progress bar */
+.spotify-progress-box {
+    spacing: 4px;
+    padding: 2px 6px 6px 6px;
+}
+
+.spotify-bar {
+    width: 300px;          /* keep in sync with BAR_WIDTH in extension.js */
+    height: 4px;
+    background-color: rgba(255, 255, 255, 0.22);
+    border-radius: 2px;
+}
+
+.spotify-bar-fill {
+    height: 4px;
+    background-color: #1db954;
+    border-radius: 2px;
+}
+
+.spotify-times {
+    padding: 0 2px;
+}
+
+.spotify-times StLabel {
+    font-size: 0.8em;
+    color: #b3b3b3;
+}
+
+/* Controls */
+.spotify-controls {
+    spacing: 20px;
+    padding: 8px 0 4px 0;
+}
+
+.spotify-ctrl-btn {
+    border-radius: 999px;
+    padding: 8px;
+    color: #ffffff;
+}
+
+.spotify-ctrl-btn:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.spotify-ctrl-btn:active {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.spotify-play {
+    background-color: #1db954;
+    color: #000000;
+}
+
+.spotify-play:hover {
+    background-color: #1ed760;
+}

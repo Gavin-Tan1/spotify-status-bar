@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.spotify-statusbar"
+          path="/org/gnome/shell/extensions/spotify-statusbar/">
+
+    <key name="client-id" type="s">
+      <default>''</default>
+      <summary>Spotify application Client ID</summary>
+    </key>
+
+    <key name="refresh-token" type="s">
+      <default>''</default>
+      <summary>OAuth refresh token</summary>
+    </key>
+
+    <key name="access-token" type="s">
+      <default>''</default>
+      <summary>OAuth access token (cached)</summary>
+    </key>
+
+    <key name="token-expiry" type="x">
+      <default>0</default>
+      <summary>Access-token expiry as Unix seconds</summary>
+    </key>
+
+    <key name="max-title-length" type="i">
+      <default>28</default>
+      <range min="6" max="120"/>
+      <summary>Maximum characters shown in the top bar</summary>
+    </key>
+
+    <key name="show-artist" type="b">
+      <default>true</default>
+      <summary>Show the artist name in the top bar</summary>
+    </key>
+
+    <key name="panel-position" type="i">
+      <default>0</default>
+      <range min="0" max="20"/>
+      <summary>Index within the right-hand panel box</summary>
+    </key>
+
+    <key name="poll-closed" type="i">
+      <default>5</default>
+      <range min="2" max="60"/>
+      <summary>Seconds between refreshes while the menu is closed</summary>
+    </key>
+
+  </schema>
+</schemalist>

@@ -1,0 +1,11 @@
+{
+  "uuid": "spotify-statusbar@gavin.local",
+  "name": "Spotify Status Bar",
+  "description": "Shows the current Spotify track in the top bar with a dropdown that has album art, a live progress bar, and previous / play-pause / next controls. Uses the Spotify Web API (OAuth PKCE).",
+  "shell-version": ["45", "46", "47", "48"],
+  "settings-schema": "org.gnome.shell.extensions.spotify-statusbar",
+  "gettext-domain": "spotify-statusbar",
+  "url": "",
+  "version": 1,
+  "version-name": "1.0.0"
+}
