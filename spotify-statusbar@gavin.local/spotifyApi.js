@@ -140,6 +140,11 @@ export class SpotifyClient {
             {query: {state: state ? 'true' : 'false'}});
     }
 
+    volume(percent) {
+        return this._call('PUT', '/me/player/volume',
+            {query: {volume_percent: Math.max(0, Math.min(100, Math.round(percent)))}});
+    }
+
     // state: 'off' | 'context' | 'track'
     repeat(state) {
         return this._call('PUT', '/me/player/repeat', {query: {state}});

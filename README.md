@@ -15,6 +15,11 @@ client secret to store.
 > Spotify's restriction. Without Premium the display still works, and the
 > control buttons report that Premium is required.
 
+> Note on volume: the volume slider only shows up when the active device
+> reports that it supports volume control. Some Connect targets, like certain
+> casts and speakers, don't expose it through the Web API at all, so on those
+> the slider is hidden instead of shown grayed out.
+
 ## 1. Create a Spotify app (one-time)
 
 1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)

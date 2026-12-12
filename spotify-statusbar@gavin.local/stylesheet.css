@@ -110,3 +110,12 @@
     background-color: #1db954;
     margin-top: 2px;
 }
+
+.spotify-volume-box {
+    spacing: 10px;
+    padding: 2px 6px 8px 6px;
+}
+
+.spotify-volume-icon {
+    color: rgba(255, 255, 255, 0.8);
+}

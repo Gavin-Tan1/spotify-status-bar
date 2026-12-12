@@ -10,6 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 
 import {SpotifyClient} from './spotifyApi.js';
 import * as Util from './util.js';
@@ -42,6 +43,9 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._dragging = false;
         this._seekFrac = 0;
         this._seekGrab = null;
+        this._supportsVolume = false;
+        this._volumePercent = 100;
+        this._volumeDragging = false;
         this._lastSyncUs = 0;
         this._closedTimer = 0;
         this._tickTimer = 0;
@@ -181,6 +185,32 @@ class SpotifyIndicator extends PanelMenu.Button {
         cbox.add_child(this._repeatBtn);
         ctrl.add_child(cbox);
         this.menu.addMenuItem(ctrl);
+
+        // Volume slider — only shown when the active device reports volume
+        // support (some Connect targets, e.g. casts, don't).
+        const volItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        const volBox = new St.BoxLayout({
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'spotify-volume-box',
+        });
+        this._volumeIcon = new St.Icon({
+            icon_name: 'audio-volume-high-symbolic',
+            icon_size: 16,
+            style_class: 'spotify-volume-icon',
+        });
+        this._volumeSlider = new Slider(1);
+        this._volumeSlider.x_expand = true;
+        this._volumeSliderChangedId = this._volumeSlider.connect('notify::value',
+            () => this._updateVolumeIcon(this._volumeSlider.value));
+        this._volumeSlider.connect('drag-begin', () => (this._volumeDragging = true));
+        this._volumeSlider.connect('drag-end', () => this._onVolumeDragEnd());
+        volBox.add_child(this._volumeIcon);
+        volBox.add_child(this._volumeSlider);
+        volItem.add_child(volBox);
+        this._volumeItem = volItem;
+        this._volumeItem.visible = false;
+        this.menu.addMenuItem(volItem);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -330,6 +360,8 @@ class SpotifyIndicator extends PanelMenu.Button {
             this._setStatus('');
             this._clearArt();
             this._updateBar();
+            this._supportsVolume = false;
+            this._volumeItem.visible = false;
             return;
         }
 
@@ -342,6 +374,15 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._shuffle = !!playback.shuffle_state;
         this._repeat = playback.repeat_state || 'off';
         this._lastSyncUs = GLib.get_monotonic_time();
+
+        const device = playback.device || null;
+        this._supportsVolume = !!(device && device.supports_volume);
+        this._volumeItem.visible = this._supportsVolume;
+        if (this._supportsVolume && !this._volumeDragging
+            && typeof device.volume_percent === 'number') {
+            this._volumePercent = device.volume_percent;
+            this._setVolumeSlider(this._volumePercent);
+        }
 
         this._titleLabel.text = item.name || '';
         this._artistLabel.text = artists;
@@ -376,6 +417,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._setStatus('');
         this._clearArt();
         this._updateBar();
+        this._supportsVolume = false;
+        this._volumeItem.visible = false;
     }
 
     _updatePanelLabel(title, artist) {
@@ -490,6 +533,33 @@ class SpotifyIndicator extends PanelMenu.Button {
         else
             btn.remove_style_class_name('spotify-toggle-active');
         dot.opacity = active ? 255 : 0;
+    }
+
+    // Move the slider thumb without re-triggering our own 'notify::value'
+    // handler (which would otherwise read back as a user drag).
+    _setVolumeSlider(percent) {
+        this._volumeSlider.block_signal_handler(this._volumeSliderChangedId);
+        this._volumeSlider.value = Math.max(0, Math.min(100, percent)) / 100;
+        this._volumeSlider.unblock_signal_handler(this._volumeSliderChangedId);
+        this._updateVolumeIcon(this._volumeSlider.value);
+    }
+
+    _updateVolumeIcon(frac) {
+        let icon = 'audio-volume-high-symbolic';
+        if (frac <= 0)
+            icon = 'audio-volume-muted-symbolic';
+        else if (frac < 0.3)
+            icon = 'audio-volume-low-symbolic';
+        else if (frac < 0.7)
+            icon = 'audio-volume-medium-symbolic';
+        this._volumeIcon.icon_name = icon;
+    }
+
+    _onVolumeDragEnd() {
+        this._volumeDragging = false;
+        const pct = Math.round(this._volumeSlider.value * 100);
+        this._volumePercent = pct;     // optimistic
+        this._do(() => this._client.volume(pct));
     }
 
     _setPlayIcon(playing) {
