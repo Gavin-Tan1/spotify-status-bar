@@ -289,13 +289,19 @@ class SpotifyIndicator extends PanelMenu.Button {
         try {
             if (!this._client._loaded)
                 await this._client.load();
+            if (this._destroyed)
+                return;
             if (!this._client.isConfigured()) {
                 this._renderLoggedOut();
                 return;
             }
             const playback = await this._client.getPlayback();
+            if (this._destroyed)
+                return;
             this._applyPlayback(playback);
         } catch (e) {
+            if (this._destroyed)
+                return;
             if (String(e.message || e).includes('not-logged-in'))
                 this._renderLoggedOut();
             else
