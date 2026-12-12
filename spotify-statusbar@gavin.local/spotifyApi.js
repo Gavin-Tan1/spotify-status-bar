@@ -134,4 +134,14 @@ export class SpotifyClient {
         return this._call('PUT', '/me/player/seek',
             {query: {position_ms: Math.max(0, Math.floor(positionMs))}});
     }
+
+    shuffle(state) {
+        return this._call('PUT', '/me/player/shuffle',
+            {query: {state: state ? 'true' : 'false'}});
+    }
+
+    // state: 'off' | 'context' | 'track'
+    repeat(state) {
+        return this._call('PUT', '/me/player/repeat', {query: {state}});
+    }
 }

@@ -38,17 +38,26 @@
     padding: 2px 6px 6px 6px;
 }
 
+/* Reactive 16px hit strip; track/fill/handle are placed by _layoutBar. */
 .spotify-bar {
-    width: 300px;          /* keep in sync with BAR_WIDTH in extension.js */
-    height: 4px;
+    width: 300px;
+    height: 16px;
+}
+
+.spotify-bar-track {
     background-color: rgba(255, 255, 255, 0.22);
     border-radius: 2px;
 }
 
 .spotify-bar-fill {
-    height: 4px;
     background-color: #1db954;
     border-radius: 2px;
+}
+
+.spotify-bar-handle {
+    background-color: #ffffff;
+    border-radius: 999px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 .spotify-times {
@@ -87,4 +96,17 @@
 
 .spotify-play:hover {
     background-color: #1ed760;
+}
+
+/* Shuffle / repeat toggles */
+.spotify-toggle-active {
+    color: #1db954;
+}
+
+.spotify-toggle-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background-color: #1db954;
+    margin-top: 2px;
 }

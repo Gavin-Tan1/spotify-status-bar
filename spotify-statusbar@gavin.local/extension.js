@@ -14,8 +14,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {SpotifyClient} from './spotifyApi.js';
 import * as Util from './util.js';
 
-const BAR_WIDTH = 300; // keep in sync with .spotify-bar width in stylesheet.css
 const CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'spotify-statusbar']);
+const HANDLE_SIZE = 12; // seek handle diameter; bar hit area is 16px tall (see stylesheet)
 
 function fmtTime(ms) {
     const total = Math.floor(Math.max(0, ms) / 1000);
@@ -37,6 +37,11 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._isPlaying = false;
         this._progressMs = 0;
         this._durationMs = 0;
+        this._shuffle = false;
+        this._repeat = 'off';       // 'off' | 'context' | 'track'
+        this._dragging = false;
+        this._seekFrac = 0;
+        this._seekGrab = null;
         this._lastSyncUs = 0;
         this._closedTimer = 0;
         this._tickTimer = 0;
@@ -111,9 +116,26 @@ class SpotifyIndicator extends PanelMenu.Button {
             x_expand: true,
             style_class: 'spotify-progress-box',
         });
-        this._bar = new St.BoxLayout({style_class: 'spotify-bar'});
+        // Reactive 16px hit strip; the thin 4px track/fill and the handle are
+        // positioned by hand inside it (see _layoutBar).
+        this._bar = new St.Widget({
+            style_class: 'spotify-bar',
+            reactive: true,
+            track_hover: true,
+            x_expand: true,
+        });
+        this._barTrack = new St.Widget({style_class: 'spotify-bar-track'});
         this._barFill = new St.Widget({style_class: 'spotify-bar-fill'});
+        this._barHandle = new St.Widget({style_class: 'spotify-bar-handle'});
+        this._barHandle.opacity = 0;
+        this._bar.add_child(this._barTrack);
         this._bar.add_child(this._barFill);
+        this._bar.add_child(this._barHandle);
+        this._bar.connect('button-press-event', (_a, event) => this._onSeekPress(event));
+        this._bar.connect('motion-event', (_a, event) => this._onSeekMotion(event));
+        this._bar.connect('button-release-event', (_a, event) => this._onSeekRelease(event));
+        this._bar.connect('notify::width', () => this._layoutBar());
+        this._bar.connect('notify::hover', () => this._updateHandleVisibility());
         const times = new St.BoxLayout({x_expand: true, style_class: 'spotify-times'});
         this._posLabel = new St.Label({text: '0:00'});
         this._durLabel = new St.Label({
@@ -135,16 +157,28 @@ class SpotifyIndicator extends PanelMenu.Button {
             x_align: Clutter.ActorAlign.CENTER,
             style_class: 'spotify-controls',
         });
+        const shuf = this._makeToggleButton('media-playlist-shuffle-symbolic',
+            () => this._toggleShuffle());
+        this._shuffleBtn = shuf.btn;
+        this._shuffleIcon = shuf.icon;
+        this._shuffleDot = shuf.dot;
         this._prevBtn = this._makeButton('media-skip-backward-symbolic',
-            () => this._do('previous'));
+            () => this._do(() => this._client.previous()));
         this._playBtn = this._makeButton('media-playback-start-symbolic',
             () => this._togglePlay());
         this._playBtn.add_style_class_name('spotify-play');
         this._nextBtn = this._makeButton('media-skip-forward-symbolic',
-            () => this._do('next'));
+            () => this._do(() => this._client.next()));
+        const rep = this._makeToggleButton('media-playlist-repeat-symbolic',
+            () => this._cycleRepeat());
+        this._repeatBtn = rep.btn;
+        this._repeatIcon = rep.icon;
+        this._repeatDot = rep.dot;
+        cbox.add_child(this._shuffleBtn);
         cbox.add_child(this._prevBtn);
         cbox.add_child(this._playBtn);
         cbox.add_child(this._nextBtn);
+        cbox.add_child(this._repeatBtn);
         ctrl.add_child(cbox);
         this.menu.addMenuItem(ctrl);
 
@@ -172,6 +206,27 @@ class SpotifyIndicator extends PanelMenu.Button {
         });
         btn.connect('clicked', callback);
         return btn;
+    }
+
+    // A control button with a small dot beneath it that lights up when the
+    // toggle (shuffle / repeat) is active.
+    _makeToggleButton(iconName, callback) {
+        const icon = new St.Icon({icon_name: iconName, icon_size: 18});
+        const dot = new St.Widget({style_class: 'spotify-toggle-dot'});
+        dot.opacity = 0;
+        const vbox = new St.BoxLayout({
+            vertical: true,
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        vbox.add_child(icon);
+        vbox.add_child(dot);
+        const btn = new St.Button({
+            style_class: 'spotify-ctrl-btn',
+            can_focus: true,
+            child: vbox,
+        });
+        btn.connect('clicked', callback);
+        return {btn, icon, dot};
     }
 
     // --- Polling / timers ---------------------------------------------
@@ -206,6 +261,8 @@ class SpotifyIndicator extends PanelMenu.Button {
     }
 
     _tick() {
+        if (this._dragging)
+            return;  // the user owns the playhead until they let go
         if (this._isPlaying && this._durationMs > 0) {
             const now = GLib.get_monotonic_time();
             this._progressMs += (now - this._lastSyncUs) / 1000;
@@ -257,10 +314,13 @@ class SpotifyIndicator extends PanelMenu.Button {
             this._progressMs = 0;
             this._durationMs = 0;
             this._trackId = null;
+            this._shuffle = false;
+            this._repeat = 'off';
             this._titleLabel.text = 'Nothing playing';
             this._artistLabel.text = 'Start Spotify on any device';
             this._panelLabel.text = '';
             this._setPlayIcon(false);
+            this._updateToggleButtons();
             this._setStatus('');
             this._clearArt();
             this._updateBar();
@@ -273,11 +333,14 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._isPlaying = !!playback.is_playing;
         this._progressMs = playback.progress_ms || 0;
         this._durationMs = item.duration_ms || 0;
+        this._shuffle = !!playback.shuffle_state;
+        this._repeat = playback.repeat_state || 'off';
         this._lastSyncUs = GLib.get_monotonic_time();
 
         this._titleLabel.text = item.name || '';
         this._artistLabel.text = artists;
         this._setPlayIcon(this._isPlaying);
+        this._updateToggleButtons();
         this._setStatus('');
         this._updatePanelLabel(item.name || '', artists);
 
@@ -295,12 +358,15 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._progressMs = 0;
         this._durationMs = 0;
         this._trackId = null;
+        this._shuffle = false;
+        this._repeat = 'off';
         this._panelLabel.text = '';
         this._panelIcon.icon_name = 'audio-headphones-symbolic';
         this._titleLabel.text = 'Not connected';
         this._artistLabel.text = 'Sign in to show your music';
         this._loginItem.visible = true;
         this._setPlayIcon(false);
+        this._updateToggleButtons();
         this._setStatus('');
         this._clearArt();
         this._updateBar();
@@ -317,11 +383,107 @@ class SpotifyIndicator extends PanelMenu.Button {
     }
 
     _updateBar() {
-        const frac = this._durationMs > 0
-            ? Math.min(1, this._progressMs / this._durationMs) : 0;
-        this._barFill.set_width(Math.round(BAR_WIDTH * frac));
-        this._posLabel.text = fmtTime(this._progressMs);
+        this._layoutBar();
+        const shownMs = this._dragging
+            ? this._seekFrac * this._durationMs : this._progressMs;
+        this._posLabel.text = fmtTime(shownMs);
         this._durLabel.text = fmtTime(this._durationMs);
+    }
+
+    _currentFrac() {
+        if (this._dragging)
+            return this._seekFrac;
+        return this._durationMs > 0
+            ? Math.min(1, this._progressMs / this._durationMs) : 0;
+    }
+
+    // Lay out the thin track, the green fill and the handle inside the 16px
+    // hit strip, using the bar's real allocated width.
+    _layoutBar() {
+        const w = this._bar.get_width();
+        if (w <= 0)
+            return;
+        const frac = this._currentFrac();
+        const fillW = Math.round(w * frac);
+        this._barTrack.set_position(0, 6);
+        this._barTrack.set_size(w, 4);
+        this._barFill.set_position(0, 6);
+        this._barFill.set_size(fillW, 4);
+        let hx = fillW - HANDLE_SIZE / 2;
+        hx = Math.max(0, Math.min(w - HANDLE_SIZE, hx));
+        this._barHandle.set_position(hx, (16 - HANDLE_SIZE) / 2);
+        this._barHandle.set_size(HANDLE_SIZE, HANDLE_SIZE);
+    }
+
+    _updateHandleVisibility() {
+        const show = this._dragging || (this._bar.hover && this._durationMs > 0);
+        this._barHandle.opacity = show ? 255 : 0;
+    }
+
+    _fracFromEvent(event) {
+        const [stageX, stageY] = event.get_coords();
+        const [, localX] = this._bar.transform_stage_point(stageX, stageY);
+        const w = this._bar.get_width();
+        if (w <= 0)
+            return 0;
+        return Math.max(0, Math.min(1, localX / w));
+    }
+
+    _onSeekPress(event) {
+        if (event.get_button() !== 1 || this._durationMs <= 0)
+            return Clutter.EVENT_PROPAGATE;
+        this._dragging = true;
+        this._seekFrac = this._fracFromEvent(event);
+        this._seekGrab = global.stage.grab(this._bar);
+        this._updateHandleVisibility();
+        this._updateBar();
+        return Clutter.EVENT_STOP;
+    }
+
+    _onSeekMotion(event) {
+        if (!this._dragging)
+            return Clutter.EVENT_PROPAGATE;
+        this._seekFrac = this._fracFromEvent(event);
+        this._updateBar();
+        return Clutter.EVENT_STOP;
+    }
+
+    _onSeekRelease(event) {
+        if (!this._dragging)
+            return Clutter.EVENT_PROPAGATE;
+        this._seekFrac = this._fracFromEvent(event);
+        this._endSeekDrag();
+        const ms = Math.round(this._seekFrac * this._durationMs);
+        this._progressMs = ms;                        // optimistic
+        this._lastSyncUs = GLib.get_monotonic_time();
+        this._updateBar();
+        this._do(() => this._client.seek(ms));
+        return Clutter.EVENT_STOP;
+    }
+
+    _endSeekDrag() {
+        this._dragging = false;
+        if (this._seekGrab) {
+            this._seekGrab.dismiss();
+            this._seekGrab = null;
+        }
+        this._updateHandleVisibility();
+    }
+
+    _updateToggleButtons() {
+        this._setToggleActive(this._shuffleBtn, this._shuffleDot, this._shuffle);
+        this._repeatIcon.icon_name = this._repeat === 'track'
+            ? 'media-playlist-repeat-song-symbolic'
+            : 'media-playlist-repeat-symbolic';
+        this._setToggleActive(this._repeatBtn, this._repeatDot, this._repeat !== 'off');
+    }
+
+    _setToggleActive(btn, dot, active) {
+        if (active)
+            btn.add_style_class_name('spotify-toggle-active');
+        else
+            btn.remove_style_class_name('spotify-toggle-active');
+        dot.opacity = active ? 255 : 0;
     }
 
     _setPlayIcon(playing) {
@@ -378,12 +540,25 @@ class SpotifyIndicator extends PanelMenu.Button {
         const next = !this._isPlaying;
         this._isPlaying = next;        // optimistic
         this._setPlayIcon(next);
-        this._do(next ? 'play' : 'pause');
+        this._do(() => (next ? this._client.play() : this._client.pause()));
+    }
+
+    _toggleShuffle() {
+        this._shuffle = !this._shuffle;        // optimistic
+        this._updateToggleButtons();
+        this._do(() => this._client.shuffle(this._shuffle));
+    }
+
+    _cycleRepeat() {
+        const nextOf = {off: 'context', context: 'track', track: 'off'};
+        this._repeat = nextOf[this._repeat] || 'context';   // optimistic
+        this._updateToggleButtons();
+        this._do(() => this._client.repeat(this._repeat));
     }
 
     async _do(action) {
         try {
-            const res = await this._client[action]();
+            const res = await action();
             if (res && res.status === 403)
                 this._setStatus('Playback control requires Spotify Premium.');
             else if (res && res.status === 404)
@@ -401,6 +576,10 @@ class SpotifyIndicator extends PanelMenu.Button {
 
     destroy() {
         this._destroyed = true;
+        if (this._seekGrab) {
+            this._seekGrab.dismiss();
+            this._seekGrab = null;
+        }
         if (this._closedTimer) {
             GLib.source_remove(this._closedTimer);
             this._closedTimer = 0;
@@ -424,11 +603,48 @@ class SpotifyIndicator extends PanelMenu.Button {
 export default class SpotifyStatusBarExtension extends Extension {
     enable() {
         this._indicator = new SpotifyIndicator(this);
-        const pos = this.getSettings().get_int('panel-position');
-        Main.panel.addToStatusArea('spotify-statusbar', this._indicator, pos, 'right');
+        this._rightBox = Main.panel._rightBox;
+
+        // Sit at the far left of the right-hand panel area — before the app
+        // tray icons (Claude, FortiClient, …) and the system menu.
+        Main.panel.addToStatusArea('spotify-statusbar', this._indicator, 0, 'right');
+        this._pinLeftmost();
+
+        // Tray icons for other apps are inserted into this same box as they
+        // appear, which would push us right. Re-pin to stay leftmost.
+        this._childAddedId = this._rightBox.connect('child-added',
+            () => this._queuePin());
+    }
+
+    _queuePin() {
+        if (this._pinIdleId)
+            return;
+        this._pinIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._pinIdleId = 0;
+            this._pinLeftmost();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _pinLeftmost() {
+        const box = this._rightBox;
+        const container = this._indicator?.container;
+        if (!box || !container || container.get_parent() !== box)
+            return;
+        if (box.get_first_child() !== container)
+            box.set_child_at_index(container, 0);
     }
 
     disable() {
+        if (this._pinIdleId) {
+            GLib.source_remove(this._pinIdleId);
+            this._pinIdleId = 0;
+        }
+        if (this._childAddedId) {
+            this._rightBox.disconnect(this._childAddedId);
+            this._childAddedId = 0;
+        }
+        this._rightBox = null;
         this._indicator?.destroy();
         this._indicator = null;
     }
