@@ -212,9 +212,10 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._volumeItem.visible = false;
         this.menu.addMenuItem(volItem);
 
-        // Device switcher — devices are fetched lazily, only once this
-        // submenu is actually opened, so a rarely-used switcher doesn't add
-        // an extra API call every time the dropdown opens.
+        // Device switcher — devices are fetched lazily, each time this
+        // submenu is opened (not every time the main dropdown opens), so a
+        // rarely-used switcher doesn't add an extra API call every time the
+        // dropdown opens.
         this._devicesItem = new PopupMenu.PopupSubMenuMenuItem('Devices', true);
         this._devicesItem.icon.icon_name = 'audio-speakers-symbolic';
         this._devicesItem.visible = false;
@@ -631,6 +632,12 @@ class SpotifyIndicator extends PanelMenu.Button {
         if (device.is_active)
             return;
         this._do(() => this._client.transferPlayback(device.id, this._isPlaying));
+        // Give Spotify a moment, then reload so the checkmark moves to the
+        // new active device instead of staying on the one we just left.
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
+            this._loadDevices();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _setPlayIcon(playing) {

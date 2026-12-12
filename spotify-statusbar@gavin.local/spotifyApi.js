@@ -151,9 +151,9 @@ export class SpotifyClient {
     // Returns the list of available Connect devices (empty array if none).
     async getDevices() {
         const {status, json} = await this._call('GET', '/me/player/devices');
-        if (status !== 200 || !json)
-            return [];
-        return json.devices || [];
+        if (status !== 200)
+            throw new Error(`devices request failed (HTTP ${status})`);
+        return (json && json.devices) || [];
     }
 
     transferPlayback(deviceId, play) {
