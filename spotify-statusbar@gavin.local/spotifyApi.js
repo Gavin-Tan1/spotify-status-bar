@@ -89,19 +89,22 @@ export class SpotifyClient {
         }
     }
 
-    async _call(method, path, {query = null, retry = true} = {}) {
+    async _call(method, path, {query = null, body = null, retry = true} = {}) {
         const token = await this._ensureToken();
         let url = API + path;
         if (query)
             url += `?${Util.formEncode(query)}`;
 
-        const res = await Util.http(method, url, {
-            headers: {Authorization: `Bearer ${token}`},
-        });
+        const opts = {headers: {Authorization: `Bearer ${token}`}};
+        if (body !== null) {
+            opts.body = JSON.stringify(body);
+            opts.contentType = 'application/json';
+        }
+        const res = await Util.http(method, url, opts);
 
         if (res.status === 401 && retry) {
             await this._refresh();
-            return this._call(method, path, {query, retry: false});
+            return this._call(method, path, {query, body, retry: false});
         }
         return res;
     }
@@ -143,6 +146,19 @@ export class SpotifyClient {
     volume(percent) {
         return this._call('PUT', '/me/player/volume',
             {query: {volume_percent: Math.max(0, Math.min(100, Math.round(percent)))}});
+    }
+
+    // Returns the list of available Connect devices (empty array if none).
+    async getDevices() {
+        const {status, json} = await this._call('GET', '/me/player/devices');
+        if (status !== 200 || !json)
+            return [];
+        return json.devices || [];
+    }
+
+    transferPlayback(deviceId, play) {
+        return this._call('PUT', '/me/player',
+            {body: {device_ids: [deviceId], play: !!play}});
     }
 
     // state: 'off' | 'context' | 'track'
