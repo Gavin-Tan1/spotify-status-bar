@@ -119,3 +119,7 @@
 .spotify-volume-icon {
     color: rgba(255, 255, 255, 0.8);
 }
+
+.spotify-search-entry {
+    margin: 4px 6px;
+}

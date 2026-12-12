@@ -50,6 +50,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._closedTimer = 0;
         this._tickTimer = 0;
         this._openSyncCount = 0;
+        this._queueSyncCount = 0;
+        this._queueLoading = false;
         this._polling = false;
         this._destroyed = false;
 
@@ -226,6 +228,36 @@ class SpotifyIndicator extends PanelMenu.Button {
         });
         this.menu.addMenuItem(this._devicesItem);
 
+        // Queue — upcoming tracks plus a catalog search to add more to the
+        // end. The Web API has no endpoint to remove or reorder a queued
+        // track, so this only ever shows the list and appends to it.
+        this._queueItem = new PopupMenu.PopupSubMenuMenuItem('Queue', true);
+        this._queueItem.icon.icon_name = 'view-list-symbolic';
+        this._queueItem.visible = false;
+        this._queueListSection = new PopupMenu.PopupMenuSection();
+        this._queueItem.menu.addMenuItem(this._queueListSection);
+        this._queueItem.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const searchItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        this._queueSearchEntry = new St.Entry({
+            style_class: 'spotify-search-entry',
+            hint_text: 'Search to add to queue…',
+            can_focus: true,
+            x_expand: true,
+        });
+        this._queueSearchEntry.clutter_text.connect('activate',
+            () => this._searchForQueue());
+        searchItem.add_child(this._queueSearchEntry);
+        this._queueItem.menu.addMenuItem(searchItem);
+        this._queueSearchSection = new PopupMenu.PopupMenuSection();
+        this._queueItem.menu.addMenuItem(this._queueSearchSection);
+        this._queueItem.menu.connect('open-state-changed', (_m, open) => {
+            if (open) {
+                this._queueSyncCount = 0;
+                this._loadQueue();
+            }
+        });
+        this.menu.addMenuItem(this._queueItem);
+
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._statusItem = new PopupMenu.PopupMenuItem('');
@@ -320,6 +352,11 @@ class SpotifyIndicator extends PanelMenu.Button {
             this._openSyncCount = 0;
             this._poll();
         }
+        // Same cadence for the queue, but only while that panel is expanded.
+        if (this._queueItem.menu.isOpen && ++this._queueSyncCount >= 5) {
+            this._queueSyncCount = 0;
+            this._loadQueue();
+        }
     }
 
     _refreshNow() {
@@ -358,7 +395,11 @@ class SpotifyIndicator extends PanelMenu.Button {
     // --- Rendering -----------------------------------------------------
     _applyPlayback(playback) {
         this._loginItem.visible = false;
+        // Shown even with nothing currently playing, so an idle device can
+        // still be woken up; unlike the volume slider, it isn't tied to a
+        // specific active device's capabilities.
         this._devicesItem.visible = true;
+        this._queueItem.visible = true;
 
         if (!playback || !playback.item) {
             this._isPlaying = false;
@@ -435,6 +476,7 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._supportsVolume = false;
         this._volumeItem.visible = false;
         this._devicesItem.visible = false;
+        this._queueItem.visible = false;
     }
 
     _updatePanelLabel(title, artist) {
@@ -636,6 +678,90 @@ class SpotifyIndicator extends PanelMenu.Button {
         // new active device instead of staying on the one we just left.
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
             this._loadDevices();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _trackLabel(track) {
+        const artists = (track.artists || []).map(a => a.name).join(', ');
+        return artists ? `${track.name} — ${artists}` : track.name;
+    }
+
+    async _loadQueue() {
+        if (this._queueLoading)
+            return;
+        this._queueLoading = true;
+        this._queueListSection.removeAll();
+        const loading = new PopupMenu.PopupMenuItem('Loading…');
+        loading.sensitive = false;
+        this._queueListSection.addMenuItem(loading);
+        try {
+            const queue = await this._client.getQueue();
+            if (this._destroyed)
+                return;
+            this._queueListSection.removeAll();
+            if (queue.length === 0) {
+                const none = new PopupMenu.PopupMenuItem('Nothing queued');
+                none.sensitive = false;
+                this._queueListSection.addMenuItem(none);
+                return;
+            }
+            for (const track of queue) {
+                const item = new PopupMenu.PopupMenuItem(this._trackLabel(track));
+                item.sensitive = false;    // display only — no API to jump or reorder
+                this._queueListSection.addMenuItem(item);
+            }
+        } catch {
+            if (this._destroyed)
+                return;
+            this._queueListSection.removeAll();
+            const err = new PopupMenu.PopupMenuItem('Could not load queue');
+            err.sensitive = false;
+            this._queueListSection.addMenuItem(err);
+        } finally {
+            this._queueLoading = false;
+        }
+    }
+
+    async _searchForQueue() {
+        const q = this._queueSearchEntry.get_text().trim();
+        this._queueSearchSection.removeAll();
+        if (!q)
+            return;
+        const searching = new PopupMenu.PopupMenuItem('Searching…');
+        searching.sensitive = false;
+        this._queueSearchSection.addMenuItem(searching);
+        try {
+            const tracks = await this._client.searchTracks(q);
+            if (this._destroyed)
+                return;
+            this._queueSearchSection.removeAll();
+            if (tracks.length === 0) {
+                const none = new PopupMenu.PopupMenuItem('No results');
+                none.sensitive = false;
+                this._queueSearchSection.addMenuItem(none);
+                return;
+            }
+            for (const track of tracks) {
+                const item = new PopupMenu.PopupMenuItem(this._trackLabel(track));
+                item.connect('activate', () => this._addToQueue(track));
+                this._queueSearchSection.addMenuItem(item);
+            }
+        } catch {
+            if (this._destroyed)
+                return;
+            this._queueSearchSection.removeAll();
+            const err = new PopupMenu.PopupMenuItem('Search failed');
+            err.sensitive = false;
+            this._queueSearchSection.addMenuItem(err);
+        }
+    }
+
+    _addToQueue(track) {
+        this._do(() => this._client.addToQueue(track.uri));
+        this._setStatus(`Added "${track.name}" to queue`);
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
+            this._loadQueue();
             return GLib.SOURCE_REMOVE;
         });
     }
