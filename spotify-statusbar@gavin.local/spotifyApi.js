@@ -170,18 +170,18 @@ export class SpotifyClient {
     // There is no Web API endpoint to remove or reorder queued tracks.
     async getQueue() {
         const {status, json} = await this._call('GET', '/me/player/queue');
-        if (status !== 200 || !json)
-            return [];
-        return json.queue || [];
+        if (status !== 200)
+            throw new Error(`queue request failed (HTTP ${status})`);
+        return (json && json.queue) || [];
     }
 
     // Full-catalog track search, not limited to the user's library.
     async searchTracks(query, limit = 8) {
         const {status, json} = await this._call('GET', '/search',
             {query: {q: query, type: 'track', limit}});
-        if (status !== 200 || !json || !json.tracks)
-            return [];
-        return json.tracks.items || [];
+        if (status !== 200)
+            throw new Error(`search request failed (HTTP ${status})`);
+        return (json && json.tracks && json.tracks.items) || [];
     }
 
     // Appends a track to the end of the queue (the only position the API allows).

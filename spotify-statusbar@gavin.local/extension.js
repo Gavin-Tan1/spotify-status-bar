@@ -52,6 +52,7 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._openSyncCount = 0;
         this._queueSyncCount = 0;
         this._queueLoading = false;
+        this._queueSearchToken = 0;
         this._polling = false;
         this._destroyed = false;
 
@@ -621,7 +622,7 @@ class SpotifyIndicator extends PanelMenu.Button {
     }
 
     async _loadDevices() {
-        if (this._devicesLoading)
+        if (this._destroyed || this._devicesLoading)
             return;
         this._devicesLoading = true;
         const menu = this._devicesItem.menu;
@@ -688,7 +689,7 @@ class SpotifyIndicator extends PanelMenu.Button {
     }
 
     async _loadQueue() {
-        if (this._queueLoading)
+        if (this._destroyed || this._queueLoading)
             return;
         this._queueLoading = true;
         this._queueListSection.removeAll();
@@ -725,6 +726,7 @@ class SpotifyIndicator extends PanelMenu.Button {
 
     async _searchForQueue() {
         const q = this._queueSearchEntry.get_text().trim();
+        const token = ++this._queueSearchToken;
         this._queueSearchSection.removeAll();
         if (!q)
             return;
@@ -733,7 +735,9 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._queueSearchSection.addMenuItem(searching);
         try {
             const tracks = await this._client.searchTracks(q);
-            if (this._destroyed)
+            // A newer search (or destroy) may have landed while this one
+            // was in flight — don't let a stale response clobber it.
+            if (this._destroyed || token !== this._queueSearchToken)
                 return;
             this._queueSearchSection.removeAll();
             if (tracks.length === 0) {
@@ -748,7 +752,7 @@ class SpotifyIndicator extends PanelMenu.Button {
                 this._queueSearchSection.addMenuItem(item);
             }
         } catch {
-            if (this._destroyed)
+            if (this._destroyed || token !== this._queueSearchToken)
                 return;
             this._queueSearchSection.removeAll();
             const err = new PopupMenu.PopupMenuItem('Search failed');
@@ -757,9 +761,19 @@ class SpotifyIndicator extends PanelMenu.Button {
         }
     }
 
-    _addToQueue(track) {
-        this._do(() => this._client.addToQueue(track.uri));
-        this._setStatus(`Added "${track.name}" to queue`);
+    async _addToQueue(track) {
+        try {
+            const res = await this._client.addToQueue(track.uri);
+            if (res && res.status === 403)
+                this._setStatus('Playback control requires Spotify Premium.');
+            else if (res && res.status === 404)
+                this._setStatus('No active device — start playback somewhere first.');
+            else
+                this._setStatus(`Added "${track.name}" to queue`);
+        } catch (e) {
+            if (String(e.message || e).includes('not-logged-in'))
+                this._renderLoggedOut();
+        }
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
             this._loadQueue();
             return GLib.SOURCE_REMOVE;
