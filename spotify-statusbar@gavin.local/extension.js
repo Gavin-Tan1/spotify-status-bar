@@ -403,22 +403,28 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._queueItem.visible = true;
 
         if (!playback || !playback.item) {
+            // Spotify often drops the active device (and so returns no item)
+            // shortly after a pause, well before the user actually stopped
+            // listening. Keep showing the last-known track as paused instead
+            // of snapping to "Nothing playing" — only a track we never
+            // loaded in the first place still falls back to that.
             this._isPlaying = false;
-            this._progressMs = 0;
-            this._durationMs = 0;
-            this._trackId = null;
-            this._shuffle = false;
-            this._repeat = 'off';
-            this._titleLabel.text = 'Nothing playing';
-            this._artistLabel.text = 'Start Spotify on any device';
-            this._panelLabel.text = '';
             this._setPlayIcon(false);
-            this._updateToggleButtons();
             this._setStatus('');
-            this._clearArt();
-            this._updateBar();
             this._supportsVolume = false;
             this._volumeItem.visible = false;
+            if (!this._trackId) {
+                this._progressMs = 0;
+                this._durationMs = 0;
+                this._shuffle = false;
+                this._repeat = 'off';
+                this._titleLabel.text = 'Nothing playing';
+                this._artistLabel.text = 'Start Spotify on any device';
+                this._panelLabel.text = '';
+                this._updateToggleButtons();
+                this._clearArt();
+            }
+            this._updateBar();
             return;
         }
 
