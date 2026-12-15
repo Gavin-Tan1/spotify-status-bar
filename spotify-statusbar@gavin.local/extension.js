@@ -235,8 +235,20 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._queueItem = new PopupMenu.PopupSubMenuMenuItem('Queue', true);
         this._queueItem.icon.icon_name = 'view-list-symbolic';
         this._queueItem.visible = false;
-        this._queueListSection = new PopupMenu.PopupMenuSection();
-        this._queueItem.menu.addMenuItem(this._queueListSection);
+        // The upcoming-tracks list is capped to a fixed height and scrolls;
+        // the search box below it is a separate, unscrolled menu item, so a
+        // long queue can never push it out of view.
+        this._queueListBox = new St.BoxLayout({vertical: true, x_expand: true});
+        this._queueScroll = new St.ScrollView({
+            style_class: 'spotify-queue-scroll',
+            x_expand: true,
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        });
+        this._queueScroll.add_child(this._queueListBox);
+        const queueListItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
+        queueListItem.add_child(this._queueScroll);
+        this._queueItem.menu.addMenuItem(queueListItem);
         this._queueItem.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const searchItem = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
         this._queueSearchEntry = new St.Entry({
@@ -695,37 +707,35 @@ class SpotifyIndicator extends PanelMenu.Button {
         return artists ? `${track.name} - ${artists}` : track.name;
     }
 
+    // A plain, non-interactive row for the queue list — these tracks can't
+    // be clicked (no API to jump or reorder), so they skip PopupMenuItem's
+    // focus/activation machinery entirely.
+    _queueRow(text) {
+        return new St.Label({text, style_class: 'spotify-queue-row'});
+    }
+
     async _loadQueue() {
         if (this._destroyed || this._queueLoading)
             return;
         this._queueLoading = true;
-        this._queueListSection.removeAll();
-        const loading = new PopupMenu.PopupMenuItem('Loading…');
-        loading.sensitive = false;
-        this._queueListSection.addMenuItem(loading);
+        this._queueListBox.destroy_all_children();
+        this._queueListBox.add_child(this._queueRow('Loading…'));
         try {
             const queue = await this._client.getQueue();
             if (this._destroyed)
                 return;
-            this._queueListSection.removeAll();
+            this._queueListBox.destroy_all_children();
             if (queue.length === 0) {
-                const none = new PopupMenu.PopupMenuItem('Nothing queued');
-                none.sensitive = false;
-                this._queueListSection.addMenuItem(none);
+                this._queueListBox.add_child(this._queueRow('Nothing queued'));
                 return;
             }
-            for (const track of queue) {
-                const item = new PopupMenu.PopupMenuItem(this._trackLabel(track));
-                item.sensitive = false;    // display only — no API to jump or reorder
-                this._queueListSection.addMenuItem(item);
-            }
+            for (const track of queue)
+                this._queueListBox.add_child(this._queueRow(this._trackLabel(track)));
         } catch {
             if (this._destroyed)
                 return;
-            this._queueListSection.removeAll();
-            const err = new PopupMenu.PopupMenuItem('Could not load queue');
-            err.sensitive = false;
-            this._queueListSection.addMenuItem(err);
+            this._queueListBox.destroy_all_children();
+            this._queueListBox.add_child(this._queueRow('Could not load queue'));
         } finally {
             this._queueLoading = false;
         }

@@ -123,3 +123,13 @@
 .spotify-search-entry {
     margin: 4px 6px;
 }
+
+/* Queue list — capped to ~5 rows, the rest reachable by scrolling. */
+.spotify-queue-scroll {
+    max-height: 190px;
+}
+
+.spotify-queue-row {
+    padding: 4px 12px;
+    font-size: 0.95em;
+}
