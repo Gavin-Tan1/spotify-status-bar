@@ -46,7 +46,19 @@ export class SpotifyClient {
         return this._refresh();
     }
 
-    async _refresh() {
+    // Concurrent callers (poll, queue load, device load, …) share one
+    // in-flight refresh. Spotify rotates the refresh token on every use, so
+    // two requests racing with the same stale token would otherwise have
+    // the loser rejected and its tokens wiped, forcing a re-login.
+    _refresh() {
+        if (!this._refreshPromise) {
+            this._refreshPromise = this._doRefresh()
+                .finally(() => (this._refreshPromise = null));
+        }
+        return this._refreshPromise;
+    }
+
+    async _doRefresh() {
         const refreshToken = this._tokens && this._tokens.refresh_token;
         if (!refreshToken)
             throw new Error('not-logged-in');
