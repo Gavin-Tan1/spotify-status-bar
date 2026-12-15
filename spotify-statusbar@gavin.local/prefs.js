@@ -5,10 +5,19 @@ import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 
-import {ExtensionPreferences} from 'resource:///org/gnome/shell/extensions/prefs.js';
-
 import * as OAuth from './oauth.js';
 import * as TokenStore from './tokenStore.js';
+
+// GNOME 46 moved this module to a capitalized resource path; older/newer
+// shells may use either, so try both rather than hard-coding one.
+let ExtensionPreferences;
+try {
+    ({ExtensionPreferences} =
+        await import('resource:///org/gnome/shell/extensions/prefs.js'));
+} catch {
+    ({ExtensionPreferences} =
+        await import('resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js'));
+}
 
 export default class SpotifyPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
