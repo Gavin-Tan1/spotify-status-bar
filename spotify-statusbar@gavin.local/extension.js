@@ -490,7 +490,7 @@ class SpotifyIndicator extends PanelMenu.Button {
         const maxLen = this._settings.get_int('max-title-length');
         let text = title;
         if (this._settings.get_boolean('show-artist') && artist)
-            text = `${title} — ${artist}`;
+            text = `${title} - ${artist}`;
         if (text.length > maxLen)
             text = `${text.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
         this._panelLabel.text = text;
@@ -691,7 +691,7 @@ class SpotifyIndicator extends PanelMenu.Button {
 
     _trackLabel(track) {
         const artists = (track.artists || []).map(a => a.name).join(', ');
-        return artists ? `${track.name} — ${artists}` : track.name;
+        return artists ? `${track.name} - ${artists}` : track.name;
     }
 
     async _loadQueue() {
