@@ -684,7 +684,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         // Give Spotify a moment, then reload so the checkmark moves to the
         // new active device instead of staying on the one we just left.
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            this._loadDevices();
+            if (!this._destroyed)
+                this._loadDevices();
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -781,7 +782,8 @@ class SpotifyIndicator extends PanelMenu.Button {
                 this._renderLoggedOut();
         }
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            this._loadQueue();
+            if (!this._destroyed)
+                this._loadQueue();
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -869,7 +871,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         }
         // Give Spotify a moment, then re-sync true state.
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            this._poll();
+            if (!this._destroyed)
+                this._poll();
             return GLib.SOURCE_REMOVE;
         });
     }
