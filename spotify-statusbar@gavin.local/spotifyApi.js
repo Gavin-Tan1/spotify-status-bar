@@ -46,7 +46,7 @@ export class SpotifyClient {
         return this._refresh();
     }
 
-    // Concurrent callers (poll, queue load, device load, …) share one
+    // Concurrent callers (poll, queue load, search, …) share one
     // in-flight refresh. Spotify rotates the refresh token on every use, so
     // two requests racing with the same stale token would otherwise have
     // the loser rejected and its tokens wiped, forcing a re-login.
@@ -158,19 +158,6 @@ export class SpotifyClient {
     volume(percent) {
         return this._call('PUT', '/me/player/volume',
             {query: {volume_percent: Math.max(0, Math.min(100, Math.round(percent)))}});
-    }
-
-    // Returns the list of available Connect devices (empty array if none).
-    async getDevices() {
-        const {status, json} = await this._call('GET', '/me/player/devices');
-        if (status !== 200)
-            throw new Error(`devices request failed (HTTP ${status})`);
-        return (json && json.devices) || [];
-    }
-
-    transferPlayback(deviceId, play) {
-        return this._call('PUT', '/me/player',
-            {body: {device_ids: [deviceId], play: !!play}});
     }
 
     // state: 'off' | 'context' | 'track'

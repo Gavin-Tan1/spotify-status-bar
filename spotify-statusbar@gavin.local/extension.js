@@ -217,20 +217,6 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._volumeItem.visible = false;
         this.menu.addMenuItem(volItem);
 
-        // Device switcher — devices are fetched lazily, each time this
-        // submenu is opened (not every time the main dropdown opens), so a
-        // rarely-used switcher doesn't add an extra API call every time the
-        // dropdown opens.
-        this._devicesItem = new PopupMenu.PopupSubMenuMenuItem('Devices', true);
-        this._devicesItem.icon.icon_name = 'audio-speakers-symbolic';
-        this._devicesItem.visible = false;
-        this._devicesLoading = false;
-        this._devicesItem.menu.connect('open-state-changed', (_m, open) => {
-            if (open)
-                this._loadDevices();
-        });
-        this.menu.addMenuItem(this._devicesItem);
-
         // Queue — upcoming tracks plus a catalog search to add more to the
         // end. The Web API has no endpoint to remove or reorder a queued
         // track, so this only ever shows the list and appends to it.
@@ -410,10 +396,6 @@ class SpotifyIndicator extends PanelMenu.Button {
     // --- Rendering -----------------------------------------------------
     _applyPlayback(playback) {
         this._loginItem.visible = false;
-        // Shown even with nothing currently playing, so an idle device can
-        // still be woken up; unlike the volume slider, it isn't tied to a
-        // specific active device's capabilities.
-        this._devicesItem.visible = true;
         this._queueItem.visible = true;
 
         if (!playback || !playback.item) {
@@ -496,7 +478,6 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._updateBar();
         this._supportsVolume = false;
         this._volumeItem.visible = false;
-        this._devicesItem.visible = false;
         this._queueItem.visible = false;
     }
 
@@ -639,69 +620,6 @@ class SpotifyIndicator extends PanelMenu.Button {
         const pct = Math.round(this._volumeSlider.value * 100);
         this._volumePercent = pct;     // optimistic
         this._do(() => this._client.volume(pct));
-    }
-
-    async _loadDevices() {
-        if (this._destroyed || this._devicesLoading)
-            return;
-        this._devicesLoading = true;
-        const menu = this._devicesItem.menu;
-        menu.removeAll();
-        const loading = new PopupMenu.PopupMenuItem('Loading…');
-        loading.sensitive = false;
-        menu.addMenuItem(loading);
-        try {
-            const devices = await this._client.getDevices();
-            if (this._destroyed)
-                return;
-            menu.removeAll();
-            if (devices.length === 0) {
-                const none = new PopupMenu.PopupMenuItem('No devices found');
-                none.sensitive = false;
-                menu.addMenuItem(none);
-                return;
-            }
-            for (const device of devices) {
-                const item = new PopupMenu.PopupImageMenuItem(
-                    device.name || 'Unknown device', this._deviceIconName(device.type));
-                item.setOrnament(device.is_active
-                    ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
-                item.connect('activate', () => this._switchDevice(device));
-                menu.addMenuItem(item);
-            }
-        } catch {
-            if (this._destroyed)
-                return;
-            menu.removeAll();
-            const err = new PopupMenu.PopupMenuItem('Could not load devices');
-            err.sensitive = false;
-            menu.addMenuItem(err);
-        } finally {
-            this._devicesLoading = false;
-        }
-    }
-
-    _deviceIconName(type) {
-        switch ((type || '').toLowerCase()) {
-        case 'smartphone': return 'phone-symbolic';
-        case 'speaker': return 'audio-speakers-symbolic';
-        case 'tv': return 'tv-symbolic';
-        case 'computer': return 'computer-symbolic';
-        default: return 'audio-x-generic-symbolic';
-        }
-    }
-
-    _switchDevice(device) {
-        if (device.is_active)
-            return;
-        this._do(() => this._client.transferPlayback(device.id, this._isPlaying));
-        // Give Spotify a moment, then reload so the checkmark moves to the
-        // new active device instead of staying on the one we just left.
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            if (!this._destroyed)
-                this._loadDevices();
-            return GLib.SOURCE_REMOVE;
-        });
     }
 
     _trackLabel(track) {
