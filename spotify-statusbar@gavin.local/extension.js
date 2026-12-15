@@ -52,6 +52,8 @@ class SpotifyIndicator extends PanelMenu.Button {
         this._openSyncCount = 0;
         this._queueSyncCount = 0;
         this._queueLoading = false;
+        this._queueLoadedOnce = false;
+        this._lastQueueKey = null;
         this._queueSearchToken = 0;
         this._polling = false;
         this._destroyed = false;
@@ -718,12 +720,24 @@ class SpotifyIndicator extends PanelMenu.Button {
         if (this._destroyed || this._queueLoading)
             return;
         this._queueLoading = true;
-        this._queueListBox.destroy_all_children();
-        this._queueListBox.add_child(this._queueRow('Loading…'));
+        // Only show the loading placeholder (and touch the DOM at all) on
+        // the first load. The periodic background refresh while the panel
+        // stays open compares against the last-known queue and leaves the
+        // list — and the user's scroll position — alone when nothing
+        // actually changed, instead of rebuilding it every few seconds.
+        if (!this._queueLoadedOnce) {
+            this._queueListBox.destroy_all_children();
+            this._queueListBox.add_child(this._queueRow('Loading…'));
+        }
         try {
             const queue = await this._client.getQueue();
             if (this._destroyed)
                 return;
+            const key = queue.map(t => t.id || t.uri || t.name).join('|');
+            if (this._queueLoadedOnce && key === this._lastQueueKey)
+                return;
+            this._lastQueueKey = key;
+            this._queueLoadedOnce = true;
             this._queueListBox.destroy_all_children();
             if (queue.length === 0) {
                 this._queueListBox.add_child(this._queueRow('Nothing queued'));
@@ -734,8 +748,12 @@ class SpotifyIndicator extends PanelMenu.Button {
         } catch {
             if (this._destroyed)
                 return;
-            this._queueListBox.destroy_all_children();
-            this._queueListBox.add_child(this._queueRow('Could not load queue'));
+            // A transient refresh failure shouldn't wipe out a list that
+            // was already showing successfully.
+            if (!this._queueLoadedOnce) {
+                this._queueListBox.destroy_all_children();
+                this._queueListBox.add_child(this._queueRow('Could not load queue'));
+            }
         } finally {
             this._queueLoading = false;
         }
@@ -791,6 +809,9 @@ class SpotifyIndicator extends PanelMenu.Button {
             if (String(e.message || e).includes('not-logged-in'))
                 this._renderLoggedOut();
         }
+        this._queueSearchEntry.set_text('');
+        this._queueSearchToken++;
+        this._queueSearchSection.removeAll();
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
             if (!this._destroyed)
                 this._loadQueue();
